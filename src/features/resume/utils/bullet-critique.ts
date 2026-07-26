@@ -124,6 +124,31 @@ const PRONOUN_RE = /(^|[^A-Za-z])(I|my|My|me|Me|we|We|our|Our)([^A-Za-z]|$)/;
 const PASSIVE_RE =
   /\b(was|were)\s+(\w+ed|built|made|done|given|led|run|won|written|driven|grown|held|set|put|kept|brought|chosen|shown)\b/i;
 
+// Measurement context, not just any digit: "Cut costs 40%" and "10k users"
+// are metrics; "React 18" and "class of 2023" are not. A bare /\d/ check
+// inflates quantification scores on version numbers and years.
+const METRIC_RES: RegExp[] = [
+  /\d\s*%/,
+  /[$€£]\s*\d/,
+  /\b\d+(?:\.\d+)?\s*[x×]\b/i,
+  /\b\d+(?:[.,]\d+)?\s*(?:k|m|b|bn|mm)\b/i,
+  /\bfrom\s+\d[\w.,%$]*\s+(?:to|down to|up to)\s+[\w.,%$]*\d/i,
+  /#\s?\d+\b|\btop\s+\d+\b/i,
+  /\b(?:teams?|groups?)\s+of\s+\d+/i,
+  /\b\d[\d,.]*\+/,
+  new RegExp(
+    String.raw`\b\d[\d,.]*\s*(?:users?|customers?|clients?|people|engineers?|developers?|designers?|members?|students?|employees?|stakeholders?|vendors?|partners?|downloads?|installs?|signups?|sign-ups?|requests?|queries?|sessions?|visitors?|views?|impressions?|clicks?|conversions?|subscribers?|followers?|stars?|orders?|sales?|transactions?|payments?|invoices?|records?|rows?|entries?|documents?|files?|pages?|articles?|posts?|listings?|skus?|products?|features?|modules?|components?|screens?|projects?|initiatives?|campaigns?|experiments?|tests?|bugs?|defects?|issues?|tickets?|incidents?|outages?|releases?|deployments?|builds?|services?|microservices?|apis?|endpoints?|integrations?|pipelines?|jobs?|tasks?|workflows?|servers?|instances?|clusters?|nodes?|databases?|tables?|repos?|repositories?|apps?|applications?|websites?|stores?|branches?|offices?|locations?|countries?|regions?|markets?|languages?|currencies?|teams?|departments?|reports?|dashboards?|models?|leads?|accounts?|deals?|contracts?|hours?|days?|weeks?|months?|years?|quarters?|minutes?|seconds?|ms|msec|qps|rps|tps|fps|gb|tb|mb|kb|pb|percent|percentage|points?|pts|bps)\b`,
+    'i'
+  )
+];
+
+// Does this text carry a real, measurement-bearing number? Shared by the
+// no-metric critique check and the ATS quantification dimension so both
+// agree on what "quantified" means.
+export function hasMetric(text: string): boolean {
+  return METRIC_RES.some((re) => re.test(text));
+}
+
 const MAX_WORDS = 32;
 const MIN_WORDS = 4;
 
@@ -172,7 +197,7 @@ export function critiqueBullet(text: string): BulletIssue[] {
     issues.push({ type: 'pronoun', label: 'First-person pronoun' });
   }
 
-  if (!/\d/.test(trimmed)) {
+  if (!hasMetric(trimmed)) {
     issues.push({ type: 'no-metric', label: 'No metric' });
   }
 

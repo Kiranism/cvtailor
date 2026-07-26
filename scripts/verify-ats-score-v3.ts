@@ -6,8 +6,12 @@
 import {
   scoreAtsMatch,
   buildAtsBreakdown,
-  applyKeywordEmphasis
+  applyKeywordEmphasis,
+  mergeKeywordSets,
+  demoteSoftSkills,
+  requirementChecks
 } from '../src/server/services/ats-analysis';
+import { hasMetric } from '../src/features/resume/utils/bullet-critique';
 import type {
   AnalyzedKeyword,
   NormalizedResume
@@ -256,6 +260,144 @@ const req = (term: string): AnalyzedKeyword => ({
   assert(
     a.score < b.score,
     `14. list-only resume (${a.score}) scores below demonstrated resume (${b.score})`
+  );
+}
+
+// ---- v3.1: gap fixes (metric detection, severity, extraction, requirements) ----
+
+// 15. hasMetric: measurement context counts, bare digits don't.
+{
+  const yes = [
+    'Cut costs 40% year over year',
+    'Managed a $2M budget',
+    'Improved throughput 3x',
+    'Scaled platform to 10k users',
+    'Led a team of 8 across two offices',
+    'Cut latency from 300ms to 90ms',
+    'Ranked top 5 nationally',
+    'Supported 100+ enterprise customers'
+  ];
+  const no = [
+    'Used React 18 and TypeScript',
+    'Migrated the app to ES6',
+    'Graduated in 2023',
+    'Built dashboards with Vue 3'
+  ];
+  yes.forEach((t, i) =>
+    assert(hasMetric(t), `15a.${i} metric detected: "${t}"`)
+  );
+  no.forEach((t, i) =>
+    assert(!hasMetric(t), `15b.${i} non-metric digit ignored: "${t}"`)
+  );
+}
+
+// 16. Quantification dimension uses hasMetric, not /\d/.
+{
+  const versionOnly = mkResume({
+    jobs: [job(['Upgraded the frontend to React 18'])]
+  });
+  const real = mkResume({ jobs: [job(['Cut costs 40% across the org'])] });
+  const q1 = buildAtsBreakdown(versionOnly, '', 'x', 0, 0, 0).breakdown.find(
+    (d) => d.key === 'quantification'
+  )!;
+  const q2 = buildAtsBreakdown(real, '', 'x', 0, 0, 0).breakdown.find(
+    (d) => d.key === 'quantification'
+  )!;
+  assert(q1.score === 0, '16a. version number is not quantified impact');
+  assert(q2.score === 100, '16b. real metric earns full quantification');
+}
+
+// 17. Writing severity: a single style slip costs half a bullet.
+{
+  const r = mkResume({
+    jobs: [
+      job([
+        'Led migration of 10 services, cutting deploy time 40%',
+        'Successfully delivered the payments migration, cutting costs 40%'
+      ])
+    ]
+  });
+  const writing = buildAtsBreakdown(r, '', 'x', 0, 0, 0).breakdown.find(
+    (d) => d.key === 'writing'
+  )!;
+  assert(writing.score === 75, '17. one filler word costs half, not all (75)');
+}
+
+// 18. mergeKeywordSets: compact-key dedupe, required wins, aliases union.
+{
+  const a: AnalyzedKeyword[] = [
+    { term: 'React.js', importance: 'required' },
+    { term: 'docker', importance: 'preferred' }
+  ];
+  const b: AnalyzedKeyword[] = [
+    { term: 'ReactJS', importance: 'preferred', aliases: ['React'] },
+    { term: 'kubernetes', importance: 'required' }
+  ];
+  const m = mergeKeywordSets(a, b);
+  assert(m.length === 3, '18a. React.js/ReactJS collapse to one entry');
+  const react = m[0];
+  assert(
+    react.term === 'React.js' && react.importance === 'required',
+    '18b. first-seen term kept, required beats preferred'
+  );
+  assert(
+    (react.aliases ?? []).includes('React'),
+    '18c. aliases union across passes'
+  );
+  assert(
+    m[2].term === 'kubernetes',
+    '18d. new terms from the second pass appended'
+  );
+}
+
+// 19. demoteSoftSkills: soft can't be required; hard and uncategorized untouched.
+{
+  const d = demoteSoftSkills([
+    { term: 'communication', importance: 'required', category: 'soft' },
+    { term: 'kubernetes', importance: 'required', category: 'hard' },
+    { term: 'python', importance: 'required' }
+  ]);
+  assert(d[0].importance === 'preferred', '19a. required soft skill demoted');
+  assert(d[1].importance === 'required', '19b. hard skill untouched');
+  assert(
+    d[2].importance === 'required',
+    '19c. uncategorized (old cache) untouched'
+  );
+}
+
+// 20. requirementChecks: YoE + degree knockouts (advisory only).
+{
+  const jr = mkResume({
+    jobs: [{ ...job(['x']), dates: '2023 – Present' }]
+  });
+  const sr = mkResume({
+    jobs: [{ ...job(['x']), dates: '2015 – Present' }]
+  });
+  const yoeJd = 'We need 7+ years of experience building web apps.';
+  const warnJr = requirementChecks(yoeJd, jr, 2026);
+  const warnSr = requirementChecks(yoeJd, sr, 2026);
+  assert(
+    warnJr.length === 1 && warnJr[0].includes('7+'),
+    '20a. junior resume warned on 7+ years requirement'
+  );
+  assert(warnSr.length === 0, '20b. sufficient span → no warning');
+  assert(
+    requirementChecks('Equity vests over 4 years.', jr, 2026).length === 0,
+    '20c. bare "N years" (vesting) ignored'
+  );
+  const degJd = "Bachelor's degree in CS required. 2 years experience.";
+  const noEdu = requirementChecks(degJd, jr, 2026);
+  assert(
+    noEdu.some((w) => w.toLowerCase().includes('bachelor')),
+    '20d. missing education warned when JD wants a degree'
+  );
+  const withEdu = mkResume({
+    jobs: [{ ...job(['x']), dates: '2015 – Present' }],
+    educations: [{ school: 'MIT', degree: 'BSc', field: 'CS', bullets: [] }]
+  });
+  assert(
+    requirementChecks(degJd, withEdu, 2026).length === 0,
+    '20e. degree present → no warning'
   );
 }
 

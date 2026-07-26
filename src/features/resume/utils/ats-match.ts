@@ -42,6 +42,10 @@ export type NormalizedResume = {
 export type AnalyzedKeyword = {
   term: string;
   importance: 'required' | 'preferred';
+  // 'hard' = technology/tool/methodology, 'soft' = behavioral trait, 'cert' =
+  // certification. Soft terms are demoted from "required" server-side before
+  // scoring; matching behavior itself never looks at this field.
+  category?: 'hard' | 'soft' | 'cert';
   aliases?: string[];
   present?: boolean;
 };

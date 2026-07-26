@@ -1,6 +1,9 @@
 import { generateJsonContent } from './ai-model';
 import { ATS_ANALYSIS_GUIDANCE } from './resume-skills';
-import { critiqueResume } from '@/features/resume/utils/bullet-critique';
+import {
+  critiqueResume,
+  hasMetric
+} from '@/features/resume/utils/bullet-critique';
 import {
   buildMatchIndex,
   indexHasTerm,
@@ -57,9 +60,14 @@ function parseKeywordList(raw: unknown): AnalyzedKeyword[] {
           aliases?: unknown;
           present?: unknown;
         };
+        const obj2 = obj as { category?: unknown };
         return {
           term: String(obj.term ?? ''),
           importance: obj.importance === 'preferred' ? 'preferred' : 'required',
+          category:
+            obj2.category === 'soft' || obj2.category === 'cert'
+              ? obj2.category
+              : 'hard',
           aliases: arr(obj.aliases)
             .map((a) => String(a).trim())
             .filter(Boolean)
@@ -72,14 +80,62 @@ function parseKeywordList(raw: unknown): AnalyzedKeyword[] {
     .filter((k): k is AnalyzedKeyword => k !== null && k.term.trim() !== '');
 }
 
-const EXTRACTION_TASK = `Extract 12-20 keywords a resume must contain to pass ATS screening — hard skills, technologies, tools, methodologies, certifications, concrete qualifications (prefer specific screenable terms over generic soft skills). Every term must appear VERBATIM in the job description. Classify EACH as "required" (must-have/critical: under Requirements, "must have", "X years", or repeated) or "preferred" (nice-to-have: "a plus", "preferred", mentioned once). For each keyword also list up to 3 "aliases": alternate literal spellings an ATS search would accept as the SAME thing — acronym ↔ expansion ("CI/CD" ↔ "continuous integration"), product-name variants ("React.js" ↔ "React") — NOT broader concepts.`;
+const EXTRACTION_TASK = `Extract 12-20 keywords a resume must contain to pass ATS screening — hard skills, technologies, tools, methodologies, certifications, concrete qualifications (prefer specific screenable terms over generic soft skills). Every term must appear VERBATIM in the job description. Classify EACH as "required" (must-have/critical: under Requirements, "must have", "X years", or repeated) or "preferred" (nice-to-have: "a plus", "preferred", mentioned once). Also classify each keyword's "category": "hard" (technology, tool, methodology, domain expertise), "soft" (interpersonal or behavioral trait), or "cert" (certification or license). For each keyword also list up to 3 "aliases": alternate literal spellings an ATS search would accept as the SAME thing — acronym ↔ expansion ("CI/CD" ↔ "continuous integration"), product-name variants ("React.js" ↔ "React") — NOT broader concepts.`;
+
+// Union-merge two extraction passes, keyed by the compact token join so
+// "React.js" and "ReactJS" collapse into one entry. On conflict, "required"
+// beats "preferred", aliases union (capped at 3), and a present-flag from
+// either side sticks. Exported for unit testing.
+export function mergeKeywordSets(
+  a: AnalyzedKeyword[],
+  b: AnalyzedKeyword[]
+): AnalyzedKeyword[] {
+  const byKey = new Map<string, AnalyzedKeyword>();
+  for (const k of [...a, ...b]) {
+    const key = tokenize(k.term).join('');
+    if (!key) continue;
+    const prev = byKey.get(key);
+    if (!prev) {
+      byKey.set(key, { ...k, aliases: [...(k.aliases ?? [])] });
+      continue;
+    }
+    if (prev.importance === 'preferred' && k.importance === 'required') {
+      prev.importance = 'required';
+    }
+    for (const al of k.aliases ?? []) {
+      const alKey = tokenize(al).join('');
+      if (!alKey || alKey === key) continue;
+      const aliases = prev.aliases ?? (prev.aliases = []);
+      const have = aliases.some((x) => tokenize(x).join('') === alKey);
+      if (!have && aliases.length < 3) aliases.push(al);
+    }
+    if (k.present) prev.present = true;
+  }
+  return [...byKey.values()];
+}
+
+// Soft skills never gate an ATS search the way hard skills do (Jobscan weighs
+// them far lower). A soft-categorized term can't be "required" on its own —
+// though frequency emphasis may still re-promote one the JD genuinely hammers.
+// Idempotent; old cached sets without categories pass through untouched.
+export function demoteSoftSkills(
+  keywords: AnalyzedKeyword[]
+): AnalyzedKeyword[] {
+  return keywords.map((k) =>
+    k.category === 'soft' && k.importance === 'required'
+      ? { ...k, importance: 'preferred' as const }
+      : k
+  );
+}
 
 // One-time JD keyword extraction, run at resume creation (in parallel with
 // content generation, so it adds no latency). This is the ONLY place a keyword
 // set should normally be born — analyses consume the persisted set, keeping
-// the gap list identical from the very first analysis. Never throws: quality
-// is retried once, total failure returns [] (the analysis-time fallback
-// extraction then covers it).
+// the gap list identical from the very first analysis. The whole score keys
+// off this list, so it runs TWO independent passes in parallel and unions
+// them — one pass can miss a screenable term the other catches. A third pass
+// only fires if the merge is still thin. Never throws: total failure returns
+// [] (the analysis-time fallback extraction then covers it).
 export async function extractJdKeywords(
   jobTitle: string,
   jobDescription: string
@@ -97,12 +153,11 @@ ${EXTRACTION_TASK}
 
 Return ONLY this JSON object and nothing else:
 {
-  "keywords": [{"term": "React", "importance": "required", "aliases": ["React.js"]}, ...]
+  "keywords": [{"term": "React", "importance": "required", "category": "hard", "aliases": ["React.js"]}, ...]
 }
 List required keywords first.`;
 
-  let best: AnalyzedKeyword[] = [];
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const attempt = async (): Promise<AnalyzedKeyword[]> => {
     try {
       const raw = await generateJsonContent(prompt);
       let parsed: { keywords?: unknown } = {};
@@ -111,21 +166,28 @@ List required keywords first.`;
       } catch {
         parsed = {};
       }
-      const keywords = filterKeywordsToJd(
+      return filterKeywordsToJd(
         parseKeywordList(parsed.keywords),
         `${jobTitle}\n${jobDescription}`
       );
-      if (keywords.length > best.length) best = keywords;
-      // A healthy JD yields well over 6 screenable terms — retry thin results.
-      if (best.length >= 6) break;
     } catch (err) {
-      console.error(
-        `JD keyword extraction attempt ${attempt + 1} failed:`,
-        err
-      );
+      console.error('JD keyword extraction attempt failed:', err);
+      return [];
     }
+  };
+
+  const [a, b] = await Promise.all([attempt(), attempt()]);
+  let merged = mergeKeywordSets(a, b);
+  if (merged.length < 6) {
+    // A healthy JD yields well over 6 screenable terms — retry thin results.
+    merged = mergeKeywordSets(merged, await attempt());
   }
-  return best;
+  merged = demoteSoftSkills(merged);
+  // Required first, capped — a runaway union shouldn't dilute the denominator.
+  merged.sort((x, y) =>
+    x.importance === y.importance ? 0 : x.importance === 'required' ? -1 : 1
+  );
+  return merged.slice(0, 22);
 }
 
 // ---------------------------------------------------------------------------
@@ -309,6 +371,68 @@ export function applyKeywordEmphasis(
   return { keywords: out, reinforce: reinforce.slice(0, 3) };
 }
 
+// Deterministic JD requirement checks — advisory diagnostics, never scored:
+// years-of-experience and degree requirements are screenable knockouts real
+// ATSes filter on, but parsing free-form date/degree fields is too fuzzy to
+// bet score points on, so these warn instead of weigh. Exported for testing
+// (nowYear injectable).
+export function requirementChecks(
+  jdText: string,
+  resume: NormalizedResume,
+  nowYear = new Date().getFullYear()
+): string[] {
+  const out: string[] = [];
+
+  // "5+ years" or "N years ... experience" — bare "N years" (vesting, tenure
+  // trivia) doesn't count.
+  const yoeRequired = [
+    ...jdText.matchAll(/(\d{1,2})\s*(\+)?\s*(?:years?|yrs?)\b([^.\n]{0,60})/gi)
+  ]
+    .filter((m) => m[2] === '+' || /experien|exp\b/i.test(m[3] ?? ''))
+    .map((m) => Number(m[1]))
+    .filter((n) => n >= 1 && n <= 20)
+    .reduce((max, n) => Math.max(max, n), 0);
+
+  if (yoeRequired > 0 && resume.jobs.length > 0) {
+    let minStart = Infinity;
+    let maxEnd = -Infinity;
+    for (const j of resume.jobs) {
+      const years = [...j.dates.matchAll(/\b(?:19|20)\d{2}\b/g)].map((m) =>
+        Number(m[0])
+      );
+      if (years.length === 0) continue;
+      minStart = Math.min(minStart, ...years);
+      maxEnd = Math.max(maxEnd, ...years);
+      if (/\b(?:present|current|now)\b/i.test(j.dates)) {
+        maxEnd = Math.max(maxEnd, nowYear);
+      }
+    }
+    if (Number.isFinite(minStart) && maxEnd >= minStart) {
+      const span = Math.max(maxEnd - minStart, 1);
+      if (span < yoeRequired) {
+        out.push(
+          `The JD asks for ${yoeRequired}+ years of experience but your dated roles span about ${span} year${span === 1 ? '' : 's'} — make every role's dates explicit and address the gap head-on in your summary.`
+        );
+      }
+    }
+  }
+
+  const degree = /\b(bachelor'?s?|master'?s?|ph\.?d|doctorate|mba)\b/i.exec(
+    jdText
+  )?.[1];
+  if (degree) {
+    const hasDegree = resume.educations.some(
+      (e) => e.degree.trim() || e.field.trim() || e.school.trim()
+    );
+    if (!hasDegree) {
+      out.push(
+        `The JD asks for a ${degree} — your education section is empty; add your degree (or closest equivalent) so the requirement isn't screened as missing.`
+      );
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Blended multi-dimension score
 // ---------------------------------------------------------------------------
@@ -388,7 +512,9 @@ function quantificationDimension(r: NormalizedResume): {
     ...r.jobs.flatMap((j) => j.bullets),
     ...r.projects.flatMap((p) => p.bullets)
   ];
-  const quantified = bullets.filter((b) => /\d/.test(b)).length;
+  // hasMetric, not /\d/: "React 18" and "class of 2023" must not count as
+  // quantified impact.
+  const quantified = bullets.filter((b) => hasMetric(b)).length;
   // 50%+ of bullets carrying a metric = full marks (Resume Quantifier bar).
   const score =
     bullets.length === 0
@@ -400,7 +526,7 @@ function quantificationDimension(r: NormalizedResume): {
       label: 'Quantified impact',
       score,
       weight: 0.12,
-      detail: `${quantified} of ${bullets.length} experience/project bullets include a number.`
+      detail: `${quantified} of ${bullets.length} experience/project bullets carry a real metric (%, $, scale, time).`
     },
     quantified,
     bulletCount: bullets.length
@@ -415,12 +541,20 @@ function quantificationDimension(r: NormalizedResume): {
 // writing" flow instead.
 function writingDimension(r: NormalizedResume): AtsDimension {
   const report = critiqueResume(r);
-  const styleFlagged = report.flagged.filter((b) =>
-    b.issues.some((i) => i.type !== 'no-metric')
-  ).length;
+  // Severity-weighted: one style slip costs half a bullet, two or more cost
+  // the whole bullet — a single filler word shouldn't grade like a train
+  // wreck of weak-start + passive + cliché.
+  let penalty = 0;
+  let styleFlagged = 0;
+  for (const b of report.flagged) {
+    const styleCount = b.issues.filter((i) => i.type !== 'no-metric').length;
+    if (styleCount === 0) continue;
+    styleFlagged++;
+    penalty += styleCount === 1 ? 0.5 : 1;
+  }
   const total = report.totalBullets;
   const clean = total - styleFlagged;
-  const score = total === 0 ? 0 : Math.round((clean / total) * 100);
+  const score = total === 0 ? 0 : Math.round(((total - penalty) / total) * 100);
   return {
     key: 'writing',
     label: 'Writing quality',
@@ -558,7 +692,7 @@ ${keywordTask}
 
 Return ONLY this JSON object and nothing else:
 {
-  "keywords": [{"term": "React", "importance": "required", "aliases": ["React.js"], "present": true}, ...],
+  "keywords": [{"term": "React", "importance": "required", "category": "hard", "aliases": ["React.js"], "present": true}, ...],
   "suggestions": ["3-4 concrete edits that would raise the match; each must be ONE self-contained instruction naming the target section (summary, skills, or a specific job/project) and the exact keywords or text to add"]
 }
 List required keywords first.`;
@@ -581,6 +715,10 @@ List required keywords first.`;
       `${input.jobTitle}\n${input.jobDescription}`
     );
   }
+
+  // Soft-categorized terms can't be required on their own (idempotent; the
+  // frequency emphasis below may re-promote one the JD genuinely hammers).
+  keywords = demoteSoftSkills(keywords);
 
   // Frequency emphasis: JD-repeated "preferred" terms score as required, and
   // matched-but-only-mentioned-once emphasized terms get a reinforcement hint.
@@ -640,7 +778,12 @@ List required keywords first.`;
     );
   }
 
-  const diagnostics: string[] = [];
+  // Requirement knockouts (YoE, degree) lead the diagnostics — they're the
+  // checks most likely to end a candidacy before keywords even matter.
+  const diagnostics: string[] = requirementChecks(
+    `${input.jobTitle}\n${input.jobDescription}`,
+    input.resume
+  );
   if (kw.listOnly.length > 0) {
     diagnostics.push(
       `Demonstrate these in an experience or project bullet — right now they only appear in your skills list: ${kw.listOnly
