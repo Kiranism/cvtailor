@@ -48,6 +48,7 @@ import {
   type ChatUiMessage
 } from '@/features/resume/utils/chat-types';
 import {
+  listOnlyTermSet,
   matchedTermSet,
   normalizeResumeInput
 } from '@/features/resume/utils/ats-match';
@@ -284,9 +285,18 @@ export function ResumeChat({ form, resumeId, saveNow }: ResumeChatProps) {
     updated: TResumeEditFormValues
   ): AtsVerifyResult | undefined => {
     if (!report.keywords?.length) return undefined;
-    const matchedNow = matchedTermSet(report.keywords, normalizeForm(updated));
+    const normalized = normalizeForm(updated);
+    const matchedNow = matchedTermSet(report.keywords, normalized);
+    // Placement matters: a term landing only in the skills list earns half
+    // credit server-side, so it must not read as an unqualified ✓ here.
+    const listOnly = listOnlyTermSet(report.keywords, normalized);
     return {
-      nowMatching: report.missingKeywords.filter((t) => matchedNow.has(t)),
+      nowMatching: report.missingKeywords.filter(
+        (t) => matchedNow.has(t) && !listOnly.has(t)
+      ),
+      nowListOnly: report.missingKeywords.filter(
+        (t) => matchedNow.has(t) && listOnly.has(t)
+      ),
       stillMissing: report.missingKeywords.filter((t) => !matchedNow.has(t)),
       lost: report.matchedKeywords.filter((t) => !matchedNow.has(t))
     };
@@ -1197,6 +1207,21 @@ export function ResumeChat({ form, resumeId, saveNow }: ResumeChatProps) {
                                       ))}
                                   </div>
                                 )}
+                                {(message.atsVerify.nowListOnly?.length ?? 0) >
+                                  0 && (
+                                  <div className='flex flex-wrap items-center gap-1'>
+                                    <span className='text-muted-foreground mr-1'>
+                                      ◐ Skills list only (half credit)
+                                    </span>
+                                    {message.atsVerify
+                                      .nowListOnly!.slice(0, 12)
+                                      .map((keyword, i) => (
+                                        <Badge key={i} variant='outline'>
+                                          {keyword}
+                                        </Badge>
+                                      ))}
+                                  </div>
+                                )}
                                 {message.atsVerify.stillMissing.length > 0 && (
                                   <div className='flex flex-wrap items-center gap-1'>
                                     <span className='text-muted-foreground mr-1'>
@@ -1228,9 +1253,12 @@ export function ResumeChat({ form, resumeId, saveNow }: ResumeChatProps) {
                                 <span className='text-muted-foreground'>
                                   {message.atsVerify.stillMissing.length ===
                                     0 && message.atsVerify.lost.length === 0
-                                    ? message.atsVerify.nowMatching.length > 0
-                                      ? 'Every targeted keyword now matches — run Analyze ATS to see your new score.'
-                                      : 'No keyword changes from this edit.'
+                                    ? (message.atsVerify.nowListOnly?.length ??
+                                        0) > 0
+                                      ? 'Matched — but skills-list mentions earn half credit; demonstrate them in an experience bullet for full credit.'
+                                      : message.atsVerify.nowMatching.length > 0
+                                        ? 'Every targeted keyword now matches at full credit — run Analyze ATS to see your new score.'
+                                        : 'No keyword changes from this edit.'
                                     : 'Verified with the same matcher the score uses — re-run Analyze ATS for the updated score.'}
                                 </span>
                               </div>

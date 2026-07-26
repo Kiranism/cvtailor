@@ -12,9 +12,11 @@ import {
   requirementChecks
 } from '../src/server/services/ats-analysis';
 import { hasMetric } from '../src/features/resume/utils/bullet-critique';
-import type {
-  AnalyzedKeyword,
-  NormalizedResume
+import {
+  listOnlyTermSet,
+  matchedTermSet,
+  type AnalyzedKeyword,
+  type NormalizedResume
 } from '../src/features/resume/utils/ats-match';
 
 let passed = 0;
@@ -398,6 +400,34 @@ const req = (term: string): AnalyzedKeyword => ({
   assert(
     requirementChecks(degJd, withEdu, 2026).length === 0,
     '20e. degree present → no warning'
+  );
+}
+
+// 21. listOnlyTermSet: client-side placement mirrors the server's half-credit rule.
+{
+  const kws: AnalyzedKeyword[] = [
+    { term: 'react', importance: 'required' },
+    { term: 'kubernetes', importance: 'required', aliases: ['k8s'] },
+    { term: 'python', importance: 'required' }
+  ];
+  const r = mkResume({
+    jobs: [job(['Deployed workloads to k8s clusters, cutting costs 30%'])],
+    skills: ['react', 'python'],
+    tools: ['kubernetes']
+  });
+  const matched = matchedTermSet(kws, r);
+  const listOnly = listOnlyTermSet(kws, r);
+  assert(
+    matched.has('react') && matched.has('kubernetes') && matched.has('python'),
+    '21a. all three terms match somewhere'
+  );
+  assert(
+    listOnly.has('react') && listOnly.has('python'),
+    '21b. list-parked terms flagged as list-only'
+  );
+  assert(
+    !listOnly.has('kubernetes'),
+    '21c. alias demonstrated in a bullet → NOT list-only (even though the exact term sits in tools)'
   );
 }
 

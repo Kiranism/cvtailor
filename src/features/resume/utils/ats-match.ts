@@ -281,3 +281,23 @@ export function matchedTermSet(
   }
   return out;
 }
+
+// Which terms appear ONLY in the flat skills/tools/languages lists — never in
+// a summary/experience/project line? Mirrors the server's half-credit rule
+// (scoreAtsMatch's LIST_ONLY_CREDIT), so the chat's verify card can flag an
+// edit the score will only half-reward instead of showing an unqualified ✓.
+export function listOnlyTermSet(
+  keywords: AnalyzedKeyword[],
+  resume: NormalizedResume
+): Set<string> {
+  const narrativeIdx = buildMatchIndex(narrativeText(resume));
+  const listIdx = buildMatchIndex(listText(resume));
+  const out = new Set<string>();
+  for (const k of keywords) {
+    const forms = [k.term, ...(k.aliases ?? [])];
+    const inNarrative = forms.some((f) => f && indexHasTerm(f, narrativeIdx));
+    const inLists = forms.some((f) => f && indexHasTerm(f, listIdx));
+    if (!inNarrative && inLists) out.add(k.term);
+  }
+  return out;
+}

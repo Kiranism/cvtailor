@@ -72,7 +72,11 @@ export interface AtsReport {
 // Result of the instant local keyword check after an ATS-triggered edit was
 // applied: did the edit actually land the terms, as the matcher sees them?
 export interface AtsVerifyResult {
-  nowMatching: string[]; // were missing, now literally match
+  nowMatching: string[]; // were missing, now match in a narrative line (full credit)
+  // Were missing, now match — but only in the skills/tools lists, where the
+  // score gives half credit. Shown separately so a list-only landing never
+  // reads as an unqualified ✓.
+  nowListOnly?: string[];
   stillMissing: string[]; // were missing, still don't match
   lost: string[]; // matched before the edit, no longer match
 }

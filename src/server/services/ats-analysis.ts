@@ -778,12 +778,15 @@ List required keywords first.`;
     );
   }
 
-  // Requirement knockouts (YoE, degree) lead the diagnostics — they're the
-  // checks most likely to end a candidacy before keywords even matter.
-  const diagnostics: string[] = requirementChecks(
+  // Requirement knockouts (YoE, degree) lead the ENTIRE suggestion list —
+  // they're the checks most likely to end a candidacy before keywords matter,
+  // so they must never be buried under wording hints or trimmed by the cap.
+  const knockouts = requirementChecks(
     `${input.jobTitle}\n${input.jobDescription}`,
     input.resume
   );
+
+  const diagnostics: string[] = [];
   if (kw.listOnly.length > 0) {
     diagnostics.push(
       `Demonstrate these in an experience or project bullet — right now they only appear in your skills list: ${kw.listOnly
@@ -831,11 +834,14 @@ List required keywords first.`;
             .join(', ')}.`
         ]
       : [];
+  // Knockouts → exact-term hints → model edits → diagnostics, capped so the
+  // report reads as a priority list instead of a wall.
   const suggestions = [
+    ...knockouts,
     ...hints,
     ...(llmSuggestions.length > 0 ? llmSuggestions.slice(0, 4) : fallback),
     ...diagnostics.slice(0, 4)
-  ];
+  ].slice(0, 8);
 
   const total = kw.matchedKeywords.length + kw.missingKeywords.length;
   const band =
