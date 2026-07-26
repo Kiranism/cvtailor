@@ -1,5 +1,6 @@
 import { generateJsonContent } from './ai-model';
 import { ATS_ANALYSIS_GUIDANCE } from './resume-skills';
+import { critiqueResume } from '@/features/resume/utils/bullet-critique';
 import {
   buildMatchIndex,
   indexHasTerm,
@@ -133,6 +134,11 @@ List required keywords first.`;
 
 const PREFERRED_WEIGHT = 0.4;
 const STUFFING_THRESHOLD = 6;
+// A keyword that appears ONLY in the skills/tools lists — never demonstrated
+// in a summary/experience/project line — earns half credit. Real screeners
+// (and Jobscan/Resume Worded) discount bare list mentions; this is the main
+// fix for generated resumes scoring high on a stuffed skills list.
+const LIST_ONLY_CREDIT = 0.5;
 
 export function scoreAtsMatch(
   keywords: AnalyzedKeyword[],
@@ -200,25 +206,31 @@ export function scoreAtsMatch(
       !exact && (kw.aliases ?? []).some((a) => indexHasTerm(a, fullIdx));
     const matched = exact || viaAlias;
 
+    // Placement: matched only in the flat lists → discounted credit. When the
+    // caller didn't split narrative/lists, every match earns full credit.
+    let isListOnly = false;
+    if (matched && narrativeIdx && listIdx) {
+      const forms = [kw.term, ...(kw.aliases ?? [])];
+      const inNarrative = forms.some((f) => indexHasTerm(f, narrativeIdx));
+      const inLists = forms.some((f) => indexHasTerm(f, listIdx));
+      isListOnly = !inNarrative && inLists;
+      if (isListOnly) listOnly.push(kw.term);
+    }
+    const credit = matched ? (isListOnly ? LIST_ONLY_CREDIT : 1) : 0;
+
     if (kw.importance === 'required') {
       reqTotal++;
-      if (matched) reqMatched++;
+      if (matched) reqMatched += credit;
       else missingRequired.push(kw.term);
     } else {
       prefTotal++;
-      if (matched) prefMatched++;
+      if (matched) prefMatched += credit;
       else missingPreferred.push(kw.term);
     }
     (matched ? matchedKeywords : missingKeywords).push(kw.term);
     if (viaAlias) aliasMatched.push(kw.term);
     if (!matched && kw.present === true) synonymCovered.push(kw.term);
 
-    if (matched && narrativeIdx && listIdx) {
-      const forms = [kw.term, ...(kw.aliases ?? [])];
-      const inNarrative = forms.some((f) => indexHasTerm(f, narrativeIdx));
-      const inLists = forms.some((f) => indexHasTerm(f, listIdx));
-      if (!inNarrative && inLists) listOnly.push(kw.term);
-    }
     if (exact) {
       const count = termCount(kw.term, fullIdx);
       if (count >= STUFFING_THRESHOLD) stuffed.push({ term: kw.term, count });
@@ -259,12 +271,56 @@ export function filterKeywordsToJd(
     : keywords;
 }
 
+// A JD that says a term 3+ times is telling you what it screens for.
+const EMPHASIS_MIN_JD_COUNT = 3;
+
+// Frequency pass over the keyword set (Jobscan-style): a "preferred" term the
+// JD repeats EMPHASIS_MIN_JD_COUNT+ times is promoted to "required" for
+// scoring, and a matched emphasized term the resume mentions only once is
+// surfaced for reinforcement. Pure and idempotent — safe to re-run on cached
+// keyword sets every analysis.
+export function applyKeywordEmphasis(
+  keywords: AnalyzedKeyword[],
+  jdText: string,
+  resumeText: string
+): {
+  keywords: AnalyzedKeyword[];
+  reinforce: { term: string; jdCount: number; resumeCount: number }[];
+} {
+  const jdIdx = buildMatchIndex(jdText);
+  const resumeIdx = buildMatchIndex(resumeText);
+  const reinforce: { term: string; jdCount: number; resumeCount: number }[] =
+    [];
+  const out = keywords.map((k) => {
+    const jdCount = termCount(k.term, jdIdx);
+    const promoted =
+      k.importance === 'preferred' && jdCount >= EMPHASIS_MIN_JD_COUNT;
+    const resumeCount = termCount(k.term, resumeIdx);
+    if (
+      jdCount >= EMPHASIS_MIN_JD_COUNT &&
+      resumeCount === 1 &&
+      indexHasTerm(k.term, resumeIdx)
+    ) {
+      reinforce.push({ term: k.term, jdCount, resumeCount });
+    }
+    return promoted ? { ...k, importance: 'required' as const } : k;
+  });
+  reinforce.sort((a, b) => b.jdCount - a.jdCount);
+  return { keywords: out, reinforce: reinforce.slice(0, 3) };
+}
+
 // ---------------------------------------------------------------------------
 // Blended multi-dimension score
 // ---------------------------------------------------------------------------
 
 export type AtsDimension = {
-  key: 'keywords' | 'quantification' | 'title' | 'sections' | 'length';
+  key:
+    | 'keywords'
+    | 'quantification'
+    | 'title'
+    | 'sections'
+    | 'length'
+    | 'writing';
   label: string;
   score: number; // 0-100
   weight: number; // fraction of the overall score
@@ -308,7 +364,7 @@ function titleDimension(jdTitle: string, r: NormalizedResume): AtsDimension {
       key: 'title',
       label: 'Title match',
       score: 100,
-      weight: 0.1,
+      weight: 0.08,
       detail: 'No target job title set.'
     };
   }
@@ -318,7 +374,7 @@ function titleDimension(jdTitle: string, r: NormalizedResume): AtsDimension {
     key: 'title',
     label: 'Title match',
     score,
-    weight: 0.1,
+    weight: 0.08,
     detail: `${hit} of ${wanted.length} words from "${jdTitle.trim()}" appear in your titles.`
   };
 }
@@ -343,11 +399,34 @@ function quantificationDimension(r: NormalizedResume): {
       key: 'quantification',
       label: 'Quantified impact',
       score,
-      weight: 0.15,
+      weight: 0.12,
       detail: `${quantified} of ${bullets.length} experience/project bullets include a number.`
     },
     quantified,
     bulletCount: bullets.length
+  };
+}
+
+// Writing quality: fraction of bullets free of style issues (weak starts,
+// passive voice, clichés, filler, pronouns, bad length). 'no-metric' is
+// deliberately excluded — the quantification dimension already scores it, and
+// double-counting would punish the same gap twice. Summary style issues and
+// repeated bullet openers stay un-scored; they feed the chat's "Review
+// writing" flow instead.
+function writingDimension(r: NormalizedResume): AtsDimension {
+  const report = critiqueResume(r);
+  const styleFlagged = report.flagged.filter((b) =>
+    b.issues.some((i) => i.type !== 'no-metric')
+  ).length;
+  const total = report.totalBullets;
+  const clean = total - styleFlagged;
+  const score = total === 0 ? 0 : Math.round((clean / total) * 100);
+  return {
+    key: 'writing',
+    label: 'Writing quality',
+    score,
+    weight: 0.12,
+    detail: `${clean} of ${total} bullets are free of weak starts, passive voice, clichés, filler, and length issues.`
   };
 }
 
@@ -366,7 +445,7 @@ function sectionsDimension(r: NormalizedResume): AtsDimension {
     key: 'sections',
     label: 'Core sections',
     score,
-    weight: 0.1,
+    weight: 0.08,
     detail: missing.length
       ? `Missing or thin: ${missing.join(', ')}.`
       : 'Summary, experience, education, and skills all present.'
@@ -409,13 +488,14 @@ export function buildAtsBreakdown(
     key: 'keywords',
     label: 'Keyword match',
     score: kwScore,
-    weight: 0.6,
+    weight: 0.55,
     detail: `${kwMatched} of ${kwTotal} JD terms found (required terms weigh 2.5× preferred).`
   };
   const quant = quantificationDimension(resume);
   const breakdown: AtsDimension[] = [
     keywordsDim,
     quant.dim,
+    writingDimension(resume),
     titleDimension(jobTitle, resume),
     sectionsDimension(resume),
     lengthDimension(plainText)
@@ -502,6 +582,15 @@ List required keywords first.`;
     );
   }
 
+  // Frequency emphasis: JD-repeated "preferred" terms score as required, and
+  // matched-but-only-mentioned-once emphasized terms get a reinforcement hint.
+  const emphasis = applyKeywordEmphasis(
+    keywords,
+    `${input.jobTitle}\n${input.jobDescription}`,
+    plainText
+  );
+  keywords = emphasis.keywords;
+
   const llmSuggestions = Array.isArray(parsed.suggestions)
     ? parsed.suggestions.map((x) => String(x).trim()).filter(Boolean)
     : [];
@@ -541,6 +630,15 @@ List required keywords first.`;
         .join(', ')}.`
     );
   }
+  if (emphasis.reinforce.length > 0) {
+    hints.push(
+      `The JD emphasizes ${emphasis.reinforce
+        .map((r) => `${r.term} (${r.jdCount}× in the JD)`)
+        .join(
+          ', '
+        )} — each appears only once in your resume; work it into one more bullet or the summary.`
+    );
+  }
 
   const diagnostics: string[] = [];
   if (kw.listOnly.length > 0) {
@@ -554,6 +652,12 @@ List required keywords first.`;
   if (bulletCount > 0 && quantDim.score < 70) {
     diagnostics.push(
       `Only ${quantified} of ${bulletCount} bullets include a number — quantify impact (%, $, users, time saved, scale).`
+    );
+  }
+  const writingDim = breakdown.find((d) => d.key === 'writing')!;
+  if (bulletCount > 0 && writingDim.score < 70) {
+    diagnostics.push(
+      `Tighten your bullet writing — ${writingDim.detail} Use "Review writing" in the chat for per-bullet rewrites.`
     );
   }
   const titleDim = breakdown.find((d) => d.key === 'title')!;
