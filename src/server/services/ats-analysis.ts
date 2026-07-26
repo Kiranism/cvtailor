@@ -131,11 +131,11 @@ export function demoteSoftSkills(
 // One-time JD keyword extraction, run at resume creation (in parallel with
 // content generation, so it adds no latency). This is the ONLY place a keyword
 // set should normally be born — analyses consume the persisted set, keeping
-// the gap list identical from the very first analysis. The whole score keys
-// off this list, so it runs TWO independent passes in parallel and unions
-// them — one pass can miss a screenable term the other catches. A third pass
-// only fires if the merge is still thin. Never throws: total failure returns
-// [] (the analysis-time fallback extraction then covers it).
+// the gap list identical from the very first analysis. One pass is normally
+// enough (a healthy JD yields 12+ terms); only a THIN first draw triggers a
+// second pass, union-merged so good terms from both survive — the old
+// pick-the-longer-list retry threw half of them away. Never throws: total
+// failure returns [] (the analysis-time fallback extraction then covers it).
 export async function extractJdKeywords(
   jobTitle: string,
   jobDescription: string
@@ -176,10 +176,11 @@ List required keywords first.`;
     }
   };
 
-  const [a, b] = await Promise.all([attempt(), attempt()]);
-  let merged = mergeKeywordSets(a, b);
-  if (merged.length < 6) {
-    // A healthy JD yields well over 6 screenable terms — retry thin results.
+  let merged = await attempt();
+  if (merged.length < 12) {
+    // Thin draw — one more pass, merged. Sequential is fine: extraction runs
+    // alongside the far slower content-generation call, so this stays
+    // invisible to the user.
     merged = mergeKeywordSets(merged, await attempt());
   }
   merged = demoteSoftSkills(merged);
