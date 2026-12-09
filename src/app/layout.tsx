@@ -5,7 +5,6 @@ import { NuqsAdapter } from 'nuqs/adapters/next/app';
 import { Orbitron, Share_Tech_Mono } from 'next/font/google';
 import NextTopLoader from 'nextjs-toploader';
 import './globals.css';
-import { ClerkProvider } from '@clerk/nextjs';
 import { siteConfig } from '@/config/site';
 
 export const metadata: Metadata = {
@@ -102,18 +101,12 @@ export default async function RootLayout({
     >
       <body className={'overflow-hidden'}>
         <NextTopLoader showSpinner={false} />
-        <ClerkProvider
-          signInUrl='/sign-in'
-          signUpUrl='/sign-up'
-          afterSignOutUrl={'/'}
-        >
-          <NuqsAdapter>
-            <Providers>
-              <Toaster />
-              {children}
-            </Providers>
-          </NuqsAdapter>
-        </ClerkProvider>
+        <NuqsAdapter>
+          <Providers>
+            <Toaster />
+            {children}
+          </Providers>
+        </NuqsAdapter>
       </body>
     </html>
   );

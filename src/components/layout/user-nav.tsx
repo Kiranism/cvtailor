@@ -11,11 +11,21 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
-import { useClerk, useUser } from '@clerk/nextjs';
+import { authClient } from '@/lib/auth-client';
+import { useRouter } from 'next/navigation';
 
 export function UserNav() {
-  const { user } = useUser();
-  const { signOut } = useClerk();
+  const { data: session } = authClient.useSession();
+  const router = useRouter();
+  const user = session?.user;
+
+  const handleSignOut = async () => {
+    await authClient.signOut({
+      fetchOptions: {
+        onSuccess: () => router.push('/')
+      }
+    });
+  };
 
   if (user) {
     return (
@@ -26,18 +36,16 @@ export function UserNav() {
           }
         >
           <Avatar className='h-8 w-8'>
-            <AvatarImage src={user.imageUrl || ''} alt={user.fullName || ''} />
-            <AvatarFallback>{user.firstName?.[0]}</AvatarFallback>
+            <AvatarImage src={user.image || ''} alt={user.name || ''} />
+            <AvatarFallback>{user.name?.[0]}</AvatarFallback>
           </Avatar>
         </DropdownMenuTrigger>
         <DropdownMenuContent className='w-56' align='end'>
           <DropdownMenuLabel className='font-normal'>
             <div className='flex flex-col space-y-1'>
-              <p className='text-sm leading-none font-medium'>
-                {user.fullName}
-              </p>
+              <p className='text-sm leading-none font-medium'>{user.name}</p>
               <p className='text-muted-foreground text-xs leading-none'>
-                {user.primaryEmailAddress?.emailAddress}
+                {user.email}
               </p>
             </div>
           </DropdownMenuLabel>
@@ -58,7 +66,7 @@ export function UserNav() {
             <DropdownMenuItem>New Team</DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => signOut({ redirectUrl: '/' })}>
+          <DropdownMenuItem onClick={handleSignOut}>
             <div className='flex w-full items-center justify-between'>
               Log out
               <DropdownMenuShortcut>⇧⌘Q</DropdownMenuShortcut>

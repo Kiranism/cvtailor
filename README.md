@@ -49,7 +49,7 @@ CVTailor is a free, open-source AI resume builder built with Next.js 15 and Reac
 
 ## How it works
 
-1. **Sign in** to your account (Clerk authentication).
+1. **Sign in** with your Google account.
 2. **Add your details** by creating a profile, or import a resume PDF to fill it automatically.
 3. **Pick a template.** ATS Friendly is selected by default; switch anytime.
 4. **Generate with AI.** Draft and refine each section, and tailor the content to a specific job description.
@@ -72,7 +72,7 @@ CVTailor ships with five templates. The ATS Friendly template is the default bec
 
 - **Framework:** [Next.js 15](https://nextjs.org/) with React 19 (App Router)
 - **API:** [jstack](https://jstack.app/) on [Hono](https://hono.dev/)
-- **Authentication:** [Clerk](https://clerk.com/)
+- **Authentication:** [Better Auth](https://www.better-auth.com/) (Google OAuth)
 - **AI:** [OpenRouter](https://openrouter.ai/) (OpenAI-compatible), model configurable, default `openai/gpt-4o-mini`
 - **PDF generation:** [@react-pdf/renderer](https://react-pdf.org/)
 - **Database:** [Drizzle ORM](https://orm.drizzle.team/) with [Neon](https://neon.tech/) Postgres
@@ -86,7 +86,7 @@ CVTailor ships with five templates. The ATS Friendly template is the default bec
 
 - Node.js 20 or newer and [pnpm](https://pnpm.io/)
 - A [Neon](https://neon.tech/) (Postgres) database
-- A [Clerk](https://clerk.com/) application for auth
+- A [Google OAuth client](https://console.cloud.google.com/apis/credentials) (Web application) with the redirect URI `http://localhost:3000/api/auth/callback/google`
 - An [OpenRouter](https://openrouter.ai/) API key for the AI features
 
 ### Installation
@@ -108,9 +108,11 @@ Create a `.env` file in the project root:
 # Database (Neon Postgres)
 DATABASE_URL=postgres://user:password@host/db
 
-# Authentication (Clerk)
-NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_...
-CLERK_SECRET_KEY=sk_...
+# Authentication (Better Auth + Google OAuth)
+BETTER_AUTH_SECRET=...              # openssl rand -base64 32
+BETTER_AUTH_URL=http://localhost:3000
+GOOGLE_CLIENT_ID=...apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=...
 
 # AI (OpenRouter)
 OPENROUTER_API_KEY=sk-or-...
@@ -124,7 +126,7 @@ NEXT_PUBLIC_API_URL=http://localhost:3000
 ### Run it
 
 ```bash
-# Push the database schema to Neon
+# Push the database schema to Neon (includes the Better Auth tables)
 pnpm db:push
 
 # Start the dev server

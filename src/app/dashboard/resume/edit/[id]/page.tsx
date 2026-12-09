@@ -7,7 +7,7 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import EditResumeLoading from './loading';
 import { Metadata } from 'next';
-import { currentUser } from '@clerk/nextjs/server';
+import { getServerSession } from '@/lib/session';
 
 export default async function EditResumePage({
   params
@@ -21,13 +21,13 @@ export default async function EditResumePage({
       notFound();
     }
 
-    const auth = await currentUser();
-    if (!auth) {
+    const session = await getServerSession();
+    if (!session) {
       notFound();
     }
 
     const account = await db.query.accounts.findFirst({
-      where: eq(accounts.externalId, auth.id)
+      where: eq(accounts.externalId, session.user.id)
     });
     if (!account) {
       notFound();

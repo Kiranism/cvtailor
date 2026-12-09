@@ -80,7 +80,7 @@ Goal: Generate tailored resumes using AI based on job descriptions (JD) and user
 Key Components:
 Authentication:
 
-Clerk for user sign-up/login.
+Better Auth (Google OAuth) for user sign-up/login.
 
 Users create and manage profiles (basic info, skills, work experience, education).
 
@@ -112,7 +112,7 @@ Frontend: Next.js, React, react-pdf, Zustand (state).
 
 Backend: Next.js API routes for AI processing.
 
-Database: Profiles stored via Clerk or external DB (e.g., PostgreSQL).
+Database: Profiles stored in PostgreSQL (Drizzle ORM).
 
 User Flow:
 

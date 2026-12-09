@@ -6,7 +6,8 @@ import { ProfileFilter } from '@/features/resume/components/profile-filter';
 import { getTemplate } from '@/features/resume/templates/registry';
 import { searchParamsCache, serialize } from '@/lib/searchparams';
 import { db } from '@/server/db';
-import { resumes, accounts } from '@/server/db/schema';
+import { resumes } from '@/server/db/schema';
+import { ensureAccount } from '@/server/services/account';
 import { formatDistanceToNow } from 'date-fns';
 import { eq, and } from 'drizzle-orm';
 import { Building2, PlusIcon } from 'lucide-react';
@@ -14,7 +15,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { SearchParams } from 'nuqs/server';
 import { Suspense } from 'react';
-import { currentUser } from '@clerk/nextjs/server';
+import { getServerSession } from '@/lib/session';
 
 export const metadata: Metadata = {
   title: 'My Resumes | CVTailor',
@@ -42,19 +43,12 @@ export default async function ResumePage({
   const key = serialize({ ...params });
   const { profileId } = params;
 
-  const auth = await currentUser();
-  if (!auth) {
+  const session = await getServerSession();
+  if (!session) {
     throw new Error('Unauthorized');
   }
 
-  // Get the account record first
-  const account = await db.query.accounts.findFirst({
-    where: eq(accounts.externalId, auth.id)
-  });
-
-  if (!account) {
-    throw new Error('Account not found');
-  }
+  const account = await ensureAccount(session.user);
 
   // Simpler query that directly filters by userId and optionally by profileId
   const resumesList = await db.query.resumes.findMany({

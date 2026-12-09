@@ -23,7 +23,7 @@ export const userRouter = j.router({
   createBasicInfo: privateProcedure
     .input(userInfoSchema)
     .mutation(async ({ c, ctx, input }) => {
-      const { user } = ctx; // This is the Clerk user ID from auth middleware
+      const { user } = ctx; // The app `accounts` row resolved by the auth middleware
 
       // Get the account record
       const account = await db.query.accounts.findFirst({
