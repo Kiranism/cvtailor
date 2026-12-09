@@ -10,9 +10,21 @@ import {
 } from './profiles';
 import { resumes } from './resumes';
 import { resumeChatMessages } from './resume-chat-messages';
+// Better Auth tables (generated via `@better-auth/cli generate`).
+// NOTE: `account` (singular) is Better Auth's OAuth-account table and is
+// distinct from the app's own `accounts` (plural) identity table.
+import {
+  user,
+  session,
+  account,
+  verification,
+  userRelations,
+  sessionRelations,
+  accountRelations
+} from './auth';
 
 export {
-  // Tables
+  // App tables
   accounts,
   users,
   profiles,
@@ -21,8 +33,19 @@ export {
   resumes,
   resumeChatMessages,
 
-  // Relations
+  // App relations
   profilesRelations,
   jobsRelations,
-  educationsRelations
+  educationsRelations,
+
+  // Better Auth tables
+  user,
+  session,
+  account,
+  verification,
+
+  // Better Auth relations
+  userRelations,
+  sessionRelations,
+  accountRelations
 };

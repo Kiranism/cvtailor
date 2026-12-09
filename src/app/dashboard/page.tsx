@@ -1,7 +1,6 @@
 import { Metadata } from 'next';
-import PageContainer from '@/components/layout/page-container';
-import { auth } from '@clerk/nextjs/server';
 import { redirect } from 'next/navigation';
+import { getServerSession } from '@/lib/session';
 
 export const metadata: Metadata = {
   title: 'Dashboard | CVTailor',
@@ -20,13 +19,11 @@ export const metadata: Metadata = {
 };
 
 export default async function Dashboard() {
-  const { redirectToSignIn, userId } = await auth();
+  const session = await getServerSession();
 
-  console.log('userId', userId);
-
-  if (!userId) {
-    return redirectToSignIn();
-  } else {
-    redirect('/dashboard/profile');
+  if (!session) {
+    redirect('/sign-in');
   }
+
+  redirect('/dashboard/profile');
 }

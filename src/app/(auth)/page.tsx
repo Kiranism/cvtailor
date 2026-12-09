@@ -1,7 +1,7 @@
-import { auth } from '@clerk/nextjs/server';
 import type { Metadata } from 'next';
 import { LandingPage } from '@/features/marketing/components/landing-page';
 import { siteConfig } from '@/config/site';
+import { getServerSession } from '@/lib/session';
 
 export const metadata: Metadata = {
   alternates: { canonical: '/' }
@@ -32,14 +32,14 @@ const jsonLd = {
 // Public marketing landing page. Authenticated users get a "dashboard" CTA;
 // everyone else gets "sign in / get started".
 export default async function Page() {
-  const { userId } = await auth();
+  const session = await getServerSession();
   return (
     <>
       <script
         type='application/ld+json'
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <LandingPage isAuthed={!!userId} />
+      <LandingPage isAuthed={!!session} />
     </>
   );
 }

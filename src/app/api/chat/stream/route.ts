@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { and, asc, eq } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
-import { currentUser } from '@clerk/nextjs/server';
+import { auth } from '@/lib/auth';
 import { db } from '@/server/db';
 import { resumes, resumeChatMessages } from '@/server/db/schema';
 import { buildChatPrompt, parseChatEdit } from '@/server/services/ai-chat';
@@ -53,13 +53,13 @@ async function persistMessage(
 }
 
 export async function POST(req: NextRequest) {
-  // Auth: identity from the verified Clerk session → the app account row.
-  const auth = await currentUser();
-  if (!auth) {
+  // Auth: identity from the verified Better Auth session → the app account row.
+  const session = await auth.api.getSession({ headers: req.headers });
+  if (!session) {
     return new Response('Unauthorized', { status: 401 });
   }
   const account = await db.query.accounts.findFirst({
-    where: (accounts, { eq }) => eq(accounts.externalId, auth.id)
+    where: (accounts, { eq }) => eq(accounts.externalId, session.user.id)
   });
   if (!account) {
     return new Response('Unauthorized', { status: 401 });

@@ -14,7 +14,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { SearchParams } from 'nuqs/server';
 import { Suspense } from 'react';
-import { currentUser } from '@clerk/nextjs/server';
+import { getServerSession } from '@/lib/session';
 
 export const metadata: Metadata = {
   title: 'My Resumes | CVTailor',
@@ -42,14 +42,14 @@ export default async function ResumePage({
   const key = serialize({ ...params });
   const { profileId } = params;
 
-  const auth = await currentUser();
-  if (!auth) {
+  const session = await getServerSession();
+  if (!session) {
     throw new Error('Unauthorized');
   }
 
   // Get the account record first
   const account = await db.query.accounts.findFirst({
-    where: eq(accounts.externalId, auth.id)
+    where: eq(accounts.externalId, session.user.id)
   });
 
   if (!account) {

@@ -31,7 +31,7 @@ import {
   useSidebar
 } from '@/components/ui/sidebar';
 import { navItems } from '@/constants/data';
-import { useClerk, useUser } from '@clerk/nextjs';
+import { authClient } from '@/lib/auth-client';
 import {
   BadgeCheck,
   Bell,
@@ -41,7 +41,7 @@ import {
   PanelLeft
 } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Icons } from '../icons';
 
 export const company = {
@@ -49,30 +49,40 @@ export const company = {
   plan: 'AI résumé builder'
 };
 
-type UserInfoProps = ReturnType<typeof useUser>['user'];
+type UserInfoProps =
+  | (typeof authClient.$Infer.Session)['user']
+  | null
+  | undefined;
 
 const UserInfo = ({ user }: { user: UserInfoProps }) => (
   <div className='flex items-center gap-2'>
     <Avatar className='h-8 w-8 rounded-lg'>
-      <AvatarImage src={user?.imageUrl ?? ''} alt={user?.firstName || ''} />
+      <AvatarImage src={user?.image ?? ''} alt={user?.name || ''} />
       <AvatarFallback className='rounded-lg'>
-        {user?.firstName?.slice(0, 2)?.toUpperCase() || 'CN'}
+        {user?.name?.slice(0, 2)?.toUpperCase() || 'CN'}
       </AvatarFallback>
     </Avatar>
     <div className='grid flex-1 text-left text-sm leading-tight'>
-      <span className='truncate font-semibold'>{user?.fullName || ''}</span>
-      <span className='truncate text-xs'>
-        {user?.primaryEmailAddress?.emailAddress || ''}
-      </span>
+      <span className='truncate font-semibold'>{user?.name || ''}</span>
+      <span className='truncate text-xs'>{user?.email || ''}</span>
     </div>
   </div>
 );
 
 export default function AppSidebar() {
-  const { user } = useUser();
-  const { signOut } = useClerk();
+  const { data: session } = authClient.useSession();
+  const user = session?.user;
   const pathname = usePathname();
+  const router = useRouter();
   const { toggleSidebar, state } = useSidebar();
+
+  const handleSignOut = async () => {
+    await authClient.signOut({
+      fetchOptions: {
+        onSuccess: () => router.push('/')
+      }
+    });
+  };
 
   return (
     <Sidebar collapsible='offcanvas'>
@@ -201,7 +211,7 @@ export default function AppSidebar() {
                   </DropdownMenuItem>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => signOut({ redirectUrl: '/' })}>
+                <DropdownMenuItem onClick={handleSignOut}>
                   <div className='flex w-full items-center'>Log out</div>
                 </DropdownMenuItem>
               </DropdownMenuContent>

@@ -1,3 +1,4 @@
+import { HTTPException } from 'hono/http-exception';
 import { j } from './jstack';
 import { userRouter } from './routers/user-router';
 import { jobRouter } from './routers/job-router';
@@ -12,6 +13,11 @@ const api = j
   .basePath('/api')
   .use(j.defaults.cors)
   .onError((error, c) => {
+    // Preserve intentional HTTP errors (e.g. the auth middleware's 401) instead
+    // of flattening every failure into a 500.
+    if (error instanceof HTTPException) {
+      return c.json({ message: error.message }, error.status);
+    }
     console.error(error);
     return c.json(
       {
