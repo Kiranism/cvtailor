@@ -12,10 +12,11 @@ export function GoogleSignInButton() {
   const handleSignIn = async () => {
     setIsLoading(true);
     try {
-      // Redirects to Google, then back to /welcome to sync the account.
+      // Redirects to Google, then straight to the dashboard. The app account row
+      // is created at sign-up by the Better Auth hook in src/lib/auth.ts.
       await authClient.signIn.social({
         provider: 'google',
-        callbackURL: '/welcome',
+        callbackURL: '/dashboard/profile',
         errorCallbackURL: '/sign-in'
       });
     } catch (error) {

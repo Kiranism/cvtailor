@@ -6,7 +6,8 @@ import { ProfileFilter } from '@/features/resume/components/profile-filter';
 import { getTemplate } from '@/features/resume/templates/registry';
 import { searchParamsCache, serialize } from '@/lib/searchparams';
 import { db } from '@/server/db';
-import { resumes, accounts } from '@/server/db/schema';
+import { resumes } from '@/server/db/schema';
+import { ensureAccount } from '@/server/services/account';
 import { formatDistanceToNow } from 'date-fns';
 import { eq, and } from 'drizzle-orm';
 import { Building2, PlusIcon } from 'lucide-react';
@@ -47,14 +48,7 @@ export default async function ResumePage({
     throw new Error('Unauthorized');
   }
 
-  // Get the account record first
-  const account = await db.query.accounts.findFirst({
-    where: eq(accounts.externalId, session.user.id)
-  });
-
-  if (!account) {
-    throw new Error('Account not found');
-  }
+  const account = await ensureAccount(session.user);
 
   // Simpler query that directly filters by userId and optionally by profileId
   const resumesList = await db.query.resumes.findMany({

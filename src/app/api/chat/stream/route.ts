@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { and, asc, eq } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import { auth } from '@/lib/auth';
+import { ensureAccount } from '@/server/services/account';
 import { db } from '@/server/db';
 import { resumes, resumeChatMessages } from '@/server/db/schema';
 import { buildChatPrompt, parseChatEdit } from '@/server/services/ai-chat';
@@ -58,12 +59,7 @@ export async function POST(req: NextRequest) {
   if (!session) {
     return new Response('Unauthorized', { status: 401 });
   }
-  const account = await db.query.accounts.findFirst({
-    where: (accounts, { eq }) => eq(accounts.externalId, session.user.id)
-  });
-  if (!account) {
-    return new Response('Unauthorized', { status: 401 });
-  }
+  const account = await ensureAccount(session.user);
 
   let body: ChatStreamBody;
   try {
