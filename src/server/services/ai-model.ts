@@ -24,9 +24,26 @@ function resolveModel(tier: ModelTier): string {
   return fast || DEFAULT_FAST_MODEL;
 }
 
+/** Thrown when the model hit max_tokens — the JSON is cut off mid-object. */
+export class TruncatedOutputError extends Error {
+  constructor(maxTokens: number | undefined) {
+    super(
+      `Model output was truncated (finish_reason=length, max_tokens=${maxTokens ?? 'default'})`
+    );
+    this.name = 'TruncatedOutputError';
+  }
+}
+
 export async function generateJsonContent(
   prompt: string,
-  opts?: { tier?: ModelTier }
+  opts?: {
+    tier?: ModelTier;
+    /** Replaces the default "data-extraction assistant" system prompt. */
+    system?: string;
+    temperature?: number;
+    /** Output budget. Unset = provider default (can truncate long JSON). */
+    maxTokens?: number;
+  }
 ): Promise<string> {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
   const model = resolveModel(opts?.tier ?? 'fast');
@@ -49,12 +66,14 @@ export async function generateJsonContent(
         {
           role: 'system',
           content:
+            opts?.system ??
             'You are a precise data-extraction assistant. Respond with a single valid JSON object only — no markdown code fences and no commentary.'
         },
         { role: 'user', content: prompt }
       ],
       response_format: { type: 'json_object' },
-      temperature: 0.2
+      temperature: opts?.temperature ?? 0.2,
+      ...(opts?.maxTokens ? { max_tokens: opts.maxTokens } : {})
     })
   });
 
@@ -66,8 +85,11 @@ export async function generateJsonContent(
   }
 
   const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
+    choices?: { message?: { content?: string }; finish_reason?: string }[];
   };
+  if (data.choices?.[0]?.finish_reason === 'length') {
+    throw new TruncatedOutputError(opts?.maxTokens);
+  }
   const content = data.choices?.[0]?.message?.content;
   if (typeof content !== 'string' || !content.trim()) {
     throw new Error('OpenRouter returned an empty response');

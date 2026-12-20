@@ -48,11 +48,12 @@ const MONTHS_SHORT = [
 
 export type DateStyle = 'long' | 'short';
 
-// "2021-01-15" -> "January 2021" (long) / "Jan 2021" (short).
-// Non-ISO or out-of-range input is passed through untouched.
+// "2021-01-15" / "2021-01" -> "January 2021" (long) / "Jan 2021" (short);
+// "2021" -> "2021". Anything else is passed through untouched.
 const formatMonthYear = (iso: string, style: DateStyle): string => {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  const m = /^(\d{4})(?:-(\d{2})(?:-\d{2})?)?$/.exec(iso);
   if (!m) return iso;
+  if (!m[2]) return m[1];
   const month = Number(m[2]);
   if (month < 1 || month > 12) return iso;
   const names = style === 'long' ? MONTHS_LONG : MONTHS_SHORT;

@@ -1,9 +1,7 @@
 import { client } from '@/lib/client';
-import {
-  TProfileFormValues,
-  TUpdateProfileFormValues
-} from '../utils/form-schema';
+import type { TProfileData } from '../utils/form-schema';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ParsedResume } from '@/server/services/parse-profile';
 
 export const useProfiles = () => {
   return useQuery({
@@ -29,7 +27,7 @@ export const useProfile = (id: string) => {
 export const useCreateProfile = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: TProfileFormValues) => {
+    mutationFn: async (data: TProfileData) => {
       const response = await client.profile.createProfile.$post(data);
       return await response.json();
     },
@@ -44,7 +42,7 @@ export const useCreateProfile = () => {
 export const useUpdateProfile = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: TUpdateProfileFormValues) => {
+    mutationFn: async (data: TProfileData & { id: string }) => {
       const { id, ...rest } = data;
       const response = await client.profile.updateProfile.$post({
         id,
@@ -73,15 +71,12 @@ export const useDeleteProfile = () => {
   });
 };
 
-export const useImportProfile = () => {
-  const queryClient = useQueryClient();
+/** Resume text → profile draft (nothing is saved). */
+export const useParseResume = () => {
   return useMutation({
     mutationFn: async (text: string) => {
-      const response = await client.profile.importProfile.$post({ text });
-      return await response.json();
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ['profiles'] });
+      const response = await client.profile.parseResume.$post({ text });
+      return (await response.json()) as ParsedResume;
     }
   });
 };

@@ -23,7 +23,9 @@ export default async function EditProfilePage({
         >
           <ArrowLeft className='h-4 w-4' /> Back to profiles
         </Link>
-        <h1 className='mb-6 text-2xl font-semibold'>Edit Profile</h1>
+        <h1 className='mb-6 text-2xl font-semibold tracking-tight'>
+          Edit profile
+        </h1>
         <EditProfileContent id={id} />
       </div>
     </PageContainer>

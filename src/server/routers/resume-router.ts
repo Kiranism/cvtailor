@@ -85,10 +85,23 @@ export const resumeRouter = j.router({
         personalDetails: aiGeneratedContent.personal_details,
         jobs: profile.jobs,
         education: profile.educations,
-        projects: [],
+        // Projects and spoken languages are facts about the candidate: copy
+        // them from the profile verbatim rather than leaving them empty or
+        // letting the model guess ("languages the candidate likely knows").
+        projects: (profile.projects ?? []).map((p) => ({
+          name: p.name,
+          description: p.description,
+          link: p.link
+        })),
         skills: aiGeneratedContent.skills,
         tools: aiGeneratedContent.tools,
-        languages: aiGeneratedContent.languages,
+        languages:
+          (profile.languages ?? []).length > 0
+            ? profile.languages!.map((l) => ({
+                lang_name: l.name,
+                proficiency_level: l.proficiency
+              }))
+            : aiGeneratedContent.languages,
         hiddenSections: [],
         // Extraction can fail entirely (best = []) — leave the cache empty and
         // the first analysis seeds it instead.

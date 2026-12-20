@@ -21,7 +21,8 @@
     "lint:strict": "eslint --max-warnings=0 src",
     "format": "prettier --write .",
     "format:check": "prettier -c -w .",
-    "prepare": "husky"
+    "prepare": "husky",
+    "eval:import": "esbuild evals/import/run.tsx --bundle --platform=node --format=esm --packages=external --alias:@=./src --jsx=automatic --loader:.md=text --log-level=error --outfile=node_modules/.cache/evals/import.mjs && node --env-file=.env node_modules/.cache/evals/import.mjs"
   },
   "lint-staged": {
     "**/*.{js,jsx,tsx,ts,css,less,scss,sass}": [
@@ -59,6 +60,7 @@
     "hono": "^4.6.19",
     "jstack": "^1.0.1",
     "lucide-react": "^0.468.0",
+    "mammoth": "^1.13.1",
     "motion": "^11.17.0",
     "nanoid": "^3.3.6",
     "next": "15.1.11",

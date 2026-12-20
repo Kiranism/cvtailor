@@ -42,3 +42,6 @@ next-env.d.ts
 # pnpm build-approval artifact (single-package repo; a stray one with no
 # `packages:` field breaks Vercel's pnpm build). Keep it out of git.
 /pnpm-workspace.yaml
+
+# eval artifacts (rendered PDFs, extracted text, parsed output)
+/evals/.out/

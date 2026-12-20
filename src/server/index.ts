@@ -1,4 +1,5 @@
 import { HTTPException } from 'hono/http-exception';
+import { ZodError } from 'zod';
 import { j } from './jstack';
 import { userRouter } from './routers/user-router';
 import { jobRouter } from './routers/job-router';
@@ -16,6 +17,10 @@ const api = j
     // of flattening every failure into a 500.
     if (error instanceof HTTPException) {
       return c.json({ message: error.message }, error.status);
+    }
+    // Procedure input validation (jStack .input(schema)) — a client error.
+    if (error instanceof ZodError) {
+      return c.json({ message: 'Invalid input', issues: error.issues }, 400);
     }
     console.error(error);
     return c.json(

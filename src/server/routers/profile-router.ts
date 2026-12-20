@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { j, privateProcedure } from '../jstack';
-import { profileSchema } from '@/features/profile/utils/form-schema';
+import {
+  profileSchema,
+  type TProfileData
+} from '@/features/profile/utils/form-schema';
 import { db } from '../db';
 import { profiles, resumes } from '../db/schema';
 import { and, eq } from 'drizzle-orm';
@@ -12,71 +15,80 @@ import {
   jobs,
   Profile
 } from '../db/schema/profiles';
-import { parseResumeToProfile } from '../services/parse-profile';
+import {
+  MAX_RESUME_CHARS,
+  parseResumeToProfile
+} from '../services/parse-profile';
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// Columns written from validated form data (create + update share this).
+const profileColumns = (d: TProfileData) => ({
+  firstname: d.firstname,
+  lastname: d.lastname,
+  headline: d.headline || null,
+  email: d.email,
+  contactno: d.contactno,
+  country: d.country,
+  city: d.city,
+  linkedin: d.linkedin || null,
+  github: d.github || null,
+  website: d.website || null,
+  summary: d.summary || null,
+  skills: d.skills,
+  languages: d.languages,
+  projects: d.projects,
+  certifications: d.certifications,
+  awards: d.awards
+});
+
+async function insertChildRows(tx: Tx, profileId: string, d: TProfileData) {
+  if (d.jobs.length > 0) {
+    await tx.insert(jobs).values(
+      d.jobs.map((job) => ({
+        profileId,
+        jobTitle: job.jobTitle,
+        employer: job.employer,
+        description: job.description || null,
+        startDate: job.startDate,
+        endDate: job.endDate,
+        city: job.city
+      }))
+    );
+  }
+  if (d.educations.length > 0) {
+    await tx.insert(educations).values(
+      d.educations.map((edu) => ({
+        profileId,
+        school: edu.school,
+        degree: edu.degree,
+        field: edu.field,
+        description: edu.description || null,
+        startDate: edu.startDate,
+        endDate: edu.endDate,
+        city: edu.city
+      }))
+    );
+  }
+}
 
 export const profileRouter = j.router({
-  importProfile: privateProcedure
-    .input(z.object({ text: z.string().min(1) }))
-    .mutation(async ({ c, ctx, input }) => {
-      const { user } = ctx;
+  // Resume text → profile DRAFT. Writes nothing: the client shows the draft
+  // in the profile form for review, and only createProfile persists it.
+  parseResume: privateProcedure
+    .input(
+      z.object({
+        // Small slack over the parser's own cap: it truncates and warns.
+        text: z
+          .string()
+          .trim()
+          .min(50, 'Resume text is too short to parse')
+          .max(MAX_RESUME_CHARS * 2)
+      })
+    )
+    .mutation(async ({ c, input }) => {
       const parsed = await parseResumeToProfile(input.text);
-
-      return await db.transaction(async (tx) => {
-        const [createdProfile] = await tx
-          .insert(profiles)
-          .values({
-            id: nanoid(),
-            userId: user.id,
-            firstname: parsed.firstname || 'First name',
-            lastname: parsed.lastname || 'Last name',
-            email: parsed.email || 'unknown@example.com',
-            contactno: parsed.contactno || '',
-            country: parsed.country || '',
-            city: parsed.city || '',
-            linkedin: parsed.linkedin || null,
-            github: parsed.github || null,
-            website: parsed.website || null
-          })
-          .returning();
-
-        const validJobs = parsed.jobs.filter((j) => j.jobTitle || j.employer);
-        if (validJobs.length > 0) {
-          await tx.insert(jobs).values(
-            validJobs.map((j) => ({
-              profileId: createdProfile.id,
-              jobTitle: j.jobTitle,
-              employer: j.employer,
-              description: j.description || null,
-              startDate: j.startDate,
-              endDate: j.endDate,
-              city: j.city
-            }))
-          );
-        }
-
-        const validEdu = parsed.educations.filter((e) => e.school || e.degree);
-        if (validEdu.length > 0) {
-          await tx.insert(educations).values(
-            validEdu.map((e) => ({
-              profileId: createdProfile.id,
-              school: e.school,
-              degree: e.degree,
-              field: e.field,
-              description: e.description || null,
-              startDate: e.startDate,
-              endDate: e.endDate,
-              city: e.city
-            }))
-          );
-        }
-
-        const complete = await tx.query.profiles.findFirst({
-          where: (profiles, { eq }) => eq(profiles.id, createdProfile.id),
-          with: { jobs: true, educations: true }
-        });
-
-        return c.json(complete);
-      });
+      return c.json(parsed);
     }),
 
   getProfiles: privateProcedure.query(async ({ c, ctx }) => {
@@ -113,64 +125,17 @@ export const profileRouter = j.router({
     .mutation(async ({ c, ctx, input }) => {
       const { user } = ctx;
 
-      // Start a transaction since we're inserting into multiple tables
       return await db.transaction(async (tx) => {
-        // Create the base profile first
         const [createdProfile] = await tx
           .insert(profiles)
-          .values({
-            id: nanoid(),
-            userId: user.id,
-            firstname: input.firstname,
-            lastname: input.lastname,
-            email: input.email,
-            contactno: input.contactno,
-            country: input.country,
-            city: input.city,
-            linkedin: input.linkedin || null,
-            github: input.github || null,
-            website: input.website || null
-          })
+          .values({ id: nanoid(), userId: user.id, ...profileColumns(input) })
           .returning();
 
-        // Insert jobs if they exist
-        if (input.jobs && input.jobs.length > 0) {
-          await tx.insert(jobs).values(
-            input.jobs.map((job) => ({
-              profileId: createdProfile.id,
-              jobTitle: job.jobTitle,
-              employer: job.employer,
-              description: job.description ?? null,
-              startDate: job.startDate,
-              endDate: job.endDate,
-              city: job.city
-            }))
-          );
-        }
+        await insertChildRows(tx, createdProfile.id, input);
 
-        // Insert education if it exists
-        if (input.educations && input.educations.length > 0) {
-          await tx.insert(educations).values(
-            input.educations.map((edu) => ({
-              profileId: createdProfile.id,
-              school: edu.school,
-              degree: edu.degree,
-              field: edu.field,
-              description: edu.description ?? null, // Using nullish coalescing
-              startDate: edu.startDate,
-              endDate: edu.endDate,
-              city: edu.city
-            }))
-          );
-        }
-
-        // Fetch the complete profile with related data
         const completeProfile = await tx.query.profiles.findFirst({
           where: (profiles, { eq }) => eq(profiles.id, createdProfile.id),
-          with: {
-            jobs: true,
-            educations: true
-          }
+          with: { jobs: true, educations: true }
         });
 
         return c.json(completeProfile);
@@ -192,66 +157,19 @@ export const profileRouter = j.router({
       }
 
       return await db.transaction(async (tx) => {
-        // Update the base profile
-        const [updatedProfile] = await tx
+        await tx
           .update(profiles)
-          .set({
-            firstname: inputData.firstname,
-            lastname: inputData.lastname,
-            email: inputData.email,
-            contactno: inputData.contactno,
-            country: inputData.country,
-            city: inputData.city,
-            linkedin: inputData.linkedin || null,
-            github: inputData.github || null,
-            website: inputData.website || null,
-            updatedAt: new Date()
-          })
-          .where(and(eq(profiles.id, id), eq(profiles.userId, user.id)))
-          .returning();
+          .set({ ...profileColumns(inputData), updatedAt: new Date() })
+          .where(and(eq(profiles.id, id), eq(profiles.userId, user.id)));
 
-        // Delete existing jobs and education to replace with new ones
+        // Replace child rows wholesale (the form always sends the full list).
         await tx.delete(jobs).where(eq(jobs.profileId, id));
         await tx.delete(educations).where(eq(educations.profileId, id));
+        await insertChildRows(tx, id, inputData);
 
-        // Insert new jobs if they exist
-        if (inputData.jobs && inputData.jobs.length > 0) {
-          await tx.insert(jobs).values(
-            inputData.jobs.map((job) => ({
-              profileId: id,
-              jobTitle: job.jobTitle,
-              employer: job.employer,
-              description: job.description ?? null,
-              startDate: job.startDate,
-              endDate: job.endDate,
-              city: job.city
-            }))
-          );
-        }
-
-        // Insert new education if it exists
-        if (inputData.educations && inputData.educations.length > 0) {
-          await tx.insert(educations).values(
-            inputData.educations.map((edu) => ({
-              profileId: id,
-              school: edu.school,
-              degree: edu.degree,
-              field: edu.field,
-              description: edu.description ?? null,
-              startDate: edu.startDate,
-              endDate: edu.endDate,
-              city: edu.city
-            }))
-          );
-        }
-
-        // Fetch and return the complete updated profile
         const completeProfile = await tx.query.profiles.findFirst({
           where: (profiles, { eq }) => eq(profiles.id, id),
-          with: {
-            jobs: true,
-            educations: true // Changed from 'education' to 'educations'
-          }
+          with: { jobs: true, educations: true }
         });
 
         return c.json(completeProfile);

@@ -1,6 +1,29 @@
-import { pgTable, text, timestamp, integer, serial } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, serial, jsonb } from 'drizzle-orm/pg-core';
 import { accounts } from './accounts';
 import { relations } from 'drizzle-orm';
+
+// Shapes of the list sections stored as jsonb on `profiles`. Everything a
+// resume can contain lives on the profile so resume generation can SELECT from
+// real candidate data instead of inventing it.
+export type ProfileProject = {
+  name: string;
+  description: string; // "- " bullet lines (see features/resume/utils/rich-text)
+  link: string;
+  technologies: string[];
+};
+export type ProfileCertification = {
+  name: string;
+  issuer: string;
+  date: string; // YYYY-MM | YYYY | ''
+  link: string;
+};
+export type ProfileLanguage = { name: string; proficiency: string };
+export type ProfileAward = {
+  title: string;
+  issuer: string;
+  date: string;
+  description: string;
+};
 
 // Main profiles table
 export const profiles = pgTable('profiles', {
@@ -17,6 +40,15 @@ export const profiles = pgTable('profiles', {
   linkedin: text('linkedin'),
   github: text('github'),
   website: text('website'),
+  // Added in drizzle/migrations/add_profile_sections.sql (nullable: rows
+  // created before it read as null and are treated as empty).
+  headline: text('headline'),
+  summary: text('summary'),
+  skills: jsonb('skills').$type<string[]>(),
+  languages: jsonb('languages').$type<ProfileLanguage[]>(),
+  projects: jsonb('projects').$type<ProfileProject[]>(),
+  certifications: jsonb('certifications').$type<ProfileCertification[]>(),
+  awards: jsonb('awards').$type<ProfileAward[]>(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
 });
@@ -30,8 +62,10 @@ export const jobs = pgTable('jobs', {
   jobTitle: text('job_title'),
   employer: text('employer'),
   description: text('description'),
-  startDate: text('start_date'), // Using text to match your YYYY-MM-DD format
-  endDate: text('end_date'), // Using text to match your YYYY-MM-DD format
+  // Dates: 'YYYY-MM' (current), 'YYYY-MM-DD' (legacy rows) or 'YYYY'. An
+  // empty endDate with a startDate means the role is current ("Present").
+  startDate: text('start_date'),
+  endDate: text('end_date'),
   city: text('city'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()
@@ -47,8 +81,8 @@ export const educations = pgTable('educations', {
   degree: text('degree'),
   field: text('field'),
   description: text('description'),
-  startDate: text('start_date'), // Using text to match your YYYY-MM-DD format
-  endDate: text('end_date'), // Using text to match your YYYY-MM-DD format
+  startDate: text('start_date'), // same date formats as jobs
+  endDate: text('end_date'),
   city: text('city'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull()

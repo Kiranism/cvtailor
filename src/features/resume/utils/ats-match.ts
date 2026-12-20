@@ -103,9 +103,9 @@ export function normalizeResumeInput(input: {
       ? []
       : arr(input.jobs).map((j) => {
           const job = rec(j);
-          const dates = [str(job.startDate), str(job.endDate)]
-            .filter(Boolean)
-            .join(' – ');
+          const start = str(job.startDate);
+          const end = str(job.endDate) || (start ? 'Present' : '');
+          const dates = [start, end].filter(Boolean).join(' – ');
           return {
             title: str(job.jobTitle),
             employer: str(job.employer),

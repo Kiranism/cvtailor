@@ -9,6 +9,7 @@ import {
   FormMessage
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
+import { MonthYearInput } from '@/components/month-year-input';
 import { RichTextEditor } from '@/components/ui/rich-text-editor';
 import { type TResumeEditFormValues } from '../utils/form-schema';
 import { PlusCircle, Trash2 } from 'lucide-react';
@@ -96,7 +97,10 @@ export function WorkExperience({ control }: WorkExperienceProps) {
                   <FormItem>
                     <FormLabel>Start Date</FormLabel>
                     <FormControl>
-                      <Input type='date' {...field} />
+                      <MonthYearInput
+                        value={field.value}
+                        onChange={field.onChange}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -108,9 +112,12 @@ export function WorkExperience({ control }: WorkExperienceProps) {
                 name={`jobs.${index}.endDate`}
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>End Date</FormLabel>
+                    <FormLabel>End Date (empty = Present)</FormLabel>
                     <FormControl>
-                      <Input type='date' {...field} />
+                      <MonthYearInput
+                        value={field.value}
+                        onChange={field.onChange}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>

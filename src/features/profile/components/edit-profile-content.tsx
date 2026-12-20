@@ -1,9 +1,9 @@
 'use client';
 
 import { Skeleton } from '@/components/ui/skeleton';
-import { ProfileWithRelations } from '@/server/routers/profile-router';
+import type { ProfileWithRelations } from '@/server/routers/profile-router';
 import { useProfile } from '../api';
-import CreateProfileForm from './create-profile-form';
+import { ProfileForm } from './profile-form';
 
 export default function EditProfileContent({ id }: { id: string }) {
   const { data: profile, isLoading } = useProfile(id);
@@ -14,13 +14,11 @@ export default function EditProfileContent({ id }: { id: string }) {
 
   if (!profile) {
     return (
-      <p className='text-sm text-muted-foreground'>
+      <p className='text-muted-foreground text-sm'>
         Profile not found or you don&apos;t have access to it.
       </p>
     );
   }
 
-  return (
-    <CreateProfileForm profile={profile as unknown as ProfileWithRelations} />
-  );
+  return <ProfileForm profile={profile as unknown as ProfileWithRelations} />;
 }
