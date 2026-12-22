@@ -33,3 +33,8 @@ export type Requirement = z.infer<typeof requirementSchema>;
 export type RequirementMatch = Requirement & {
   evidence: { section: string; text: string; listed: boolean } | null;
 };
+
+export const postingVersionSchema = z.object({
+  id: z.string().min(1).max(100),
+  revision: z.number().int().positive()
+});
