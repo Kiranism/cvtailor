@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { postingVersionSchema } from '@/features/job/posting';
 import { client } from '@/lib/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { TResumeEditFormValues, TResumeFormValues } from '../utils/form-schema';
@@ -5,9 +7,21 @@ import { TResumeEditFormValues, TResumeFormValues } from '../utils/form-schema';
 export const useCreateResume = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (data: TResumeFormValues & { profileId: string }) => {
+    mutationFn: async (
+      data: TResumeFormValues & {
+        profileId: string;
+        review?: z.infer<typeof postingVersionSchema> & { selected: number[] };
+      }
+    ) => {
       const response = await client.resume.createResume.$post(data);
-      return await response.json();
+      const body = await response.json();
+      if (!response.ok || !('id' in body)) {
+        const failure = body as { error?: string; message?: string };
+        throw new Error(
+          failure.error || failure.message || 'Could not create resume'
+        );
+      }
+      return body;
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['resumes'] });

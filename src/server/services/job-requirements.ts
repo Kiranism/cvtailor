@@ -1,8 +1,4 @@
-import {
-  buildMatchIndex,
-  indexHasTerm,
-  stripHtml
-} from '@/features/resume/utils/ats-match';
+import { stripHtml } from '@/features/resume/utils/ats-match';
 import {
   requirementsSchema,
   type Requirement,
@@ -14,6 +10,11 @@ import { generateJsonContent } from './ai-model';
 const normalize = (text: string) =>
   text.replace(/\s+/g, ' ').trim().toLowerCase();
 
+function literalPattern(term: string) {
+  const escaped = normalize(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_+#])`, 'u');
+}
+
 export function readRequirements(raw: unknown, description: string) {
   const requirements = requirementsSchema.parse(raw);
   const source = normalize(description);
@@ -22,7 +23,7 @@ export function readRequirements(raw: unknown, description: string) {
   return requirements.filter(({ term, quote }) => {
     const key = normalize(term);
     if (seen.has(key) || !source.includes(normalize(quote))) return false;
-    if (!indexHasTerm(term, buildMatchIndex(normalize(quote)))) return false;
+    if (!literalPattern(term).test(normalize(quote))) return false;
     seen.add(key);
     return true;
   });
@@ -115,14 +116,14 @@ export function matchJobRequirements(
   );
   add('Skills', profile.skills ?? [], true);
 
-  const indexed = sources
-    .sort((a, b) => Number(a.listed) - Number(b.listed))
-    .map((source) => ({ source, index: buildMatchIndex(source.text) }));
+  sources.sort((a, b) => Number(a.listed) - Number(b.listed));
 
-  return requirements.map((requirement) => ({
-    ...requirement,
-    evidence:
-      indexed.find(({ index }) => indexHasTerm(requirement.term, index))
-        ?.source ?? null
-  }));
+  return requirements.map((requirement) => {
+    const pattern = literalPattern(requirement.term);
+    return {
+      ...requirement,
+      evidence:
+        sources.find(({ text }) => pattern.test(normalize(text))) ?? null
+    };
+  });
 }
