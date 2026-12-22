@@ -49,3 +49,5 @@ export {
   sessionRelations,
   accountRelations
 };
+
+export { jobPostings } from './job-postings';

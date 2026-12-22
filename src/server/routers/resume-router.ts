@@ -4,6 +4,10 @@ import { db } from '../db';
 import { resumes, profiles, accounts } from '../db/schema';
 import { eq, desc, inArray, and, count } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
+import { HTTPException } from 'hono/http-exception';
+import { postingVersionSchema } from '@/features/job/posting';
+import { ownedPosting } from './job-router';
+import { matchJobRequirements } from '../services/job-requirements';
 import { resumeFormSchema } from '@/features/resume/utils/form-schema';
 import { generateResumeContent } from '../services/ai-resume';
 import { extractJdKeywords, hashJd } from '../services/ats-analysis';
@@ -14,12 +18,17 @@ export const resumeRouter = j.router({
     .input(
       z.object({
         profileId: z.string(),
-        ...resumeFormSchema.shape
+        ...resumeFormSchema.shape,
+        review: postingVersionSchema
+          .extend({
+            selected: z.array(z.number().int().min(0).max(31)).max(32)
+          })
+          .optional()
       })
     )
     .mutation(async ({ c, ctx, input }) => {
       const { user } = ctx;
-      const { profileId, ...resumeData } = input;
+      const { profileId, review, ...resumeData } = input;
 
       // Get the account record first
       const account = await db.query.accounts.findFirst({
@@ -57,6 +66,36 @@ export const resumeRouter = j.router({
         return c.json({ error: 'Profile not found' }, 404);
       }
 
+      const posting = review
+        ? await db.query.jobPostings.findFirst({
+            where: ownedPosting(account.id, review.id)
+          })
+        : undefined;
+
+      if (
+        review &&
+        (!posting ||
+          posting.revision !== review.revision ||
+          posting.title !== resumeData.jd_job_title ||
+          posting.employer !== resumeData.employer ||
+          posting.description !== resumeData.jd_post_details ||
+          review.selected.some((index) => index >= posting.requirements.length))
+      ) {
+        throw new HTTPException(409, {
+          message: 'Review this job description again before creating a resume.'
+        });
+      }
+
+      const priorities =
+        posting && review
+          ? matchJobRequirements(posting.requirements, profile)
+              .filter(
+                (item, index) =>
+                  item.evidence && review.selected.includes(index)
+              )
+              .map(({ term, evidence }) => ({ term, evidence: evidence!.text }))
+          : undefined;
+
       // Generate AI content BEFORE inserting, so a generation failure never
       // leaves an orphan resume row in the database. The JD keyword set is
       // extracted here too — in parallel, so it adds no latency — and stored
@@ -66,11 +105,25 @@ export const resumeRouter = j.router({
         generateResumeContent(
           {
             ...resumeData,
-            profileId: input.profileId
+            profileId: input.profileId,
+            priorities
           },
           profile
         ),
-        extractJdKeywords(resumeData.jd_job_title, resumeData.jd_post_details)
+        posting
+          ? posting.requirements
+              .filter(
+                ({ kind }) => kind === 'skill' || kind === 'certification'
+              )
+              .map(({ term, importance }) => ({
+                term,
+                importance,
+                aliases: []
+              }))
+          : extractJdKeywords(
+              resumeData.jd_job_title,
+              resumeData.jd_post_details
+            )
       ]);
 
       // Insert the fully-populated resume in a single write.

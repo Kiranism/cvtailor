@@ -43,6 +43,7 @@ export async function generateJsonContent(
     temperature?: number;
     /** Output budget. Unset = provider default (can truncate long JSON). */
     maxTokens?: number;
+    signal?: AbortSignal;
   }
 ): Promise<string> {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
@@ -56,6 +57,7 @@ export async function generateJsonContent(
 
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
+    signal: opts?.signal,
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json'

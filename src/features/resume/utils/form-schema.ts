@@ -1,16 +1,9 @@
 import * as z from 'zod';
 import { isPartialDate } from '@/lib/dates';
 
-// for resume creation page
-export const resumeFormSchema = z.object({
-  jd_job_title: z.string().min(3, { message: 'Please enter job title' }),
-  employer: z
-    .string()
-    .min(3, { message: 'Employer name must be at least 3 characters long' }),
-  jd_post_details: z
-    .string()
-    .min(3, { message: 'Job description must be at least 3 characters long' })
-});
+import { postingSchema } from '@/features/job/posting';
+
+export const resumeFormSchema = postingSchema;
 
 export const proficiencyLevelSchema = z.object({
   skill_name: z.string(),
@@ -117,8 +110,4 @@ export const RESUME_SECTIONS = [
 ] as const;
 
 export type TResumeEditFormValues = z.infer<typeof resumeEditFormSchema>;
-export type TResumeFormValues = {
-  jd_job_title: string;
-  employer: string;
-  jd_post_details: string;
-};
+export type TResumeFormValues = z.infer<typeof resumeFormSchema>;
