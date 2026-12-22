@@ -46,7 +46,8 @@ Use required for stated baseline qualifications and core responsibilities.
 Kinds: skill, experience, education, responsibility, seniority, certification, other.
 Skip benefits and marketing copy. Return an empty array if there are no qualifications.`,
       temperature: 0,
-      maxTokens: 6500
+      maxTokens: 6500,
+      signal: AbortSignal.timeout(35_000)
     }
   );
   const decoded = JSON.parse(raw);

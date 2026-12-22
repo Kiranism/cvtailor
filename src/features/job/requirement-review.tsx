@@ -16,8 +16,9 @@ export function RequirementReview({
           Review requirements
         </h2>
         <p className='text-muted-foreground text-sm'>
-          Select the requirements to prioritize. Profile matches are based on
-          wording. Review the excerpts to confirm they support the requirement.
+          Select the requirements to prioritize. Tailoring uses selections with
+          profile evidence. Review each excerpt to confirm it supports the
+          requirement.
         </p>
       </div>
       {requirements.length === 0 && (

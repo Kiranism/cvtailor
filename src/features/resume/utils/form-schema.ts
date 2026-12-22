@@ -1,8 +1,9 @@
 import * as z from 'zod';
 import { isPartialDate } from '@/lib/dates';
 
-export { postingSchema as resumeFormSchema } from '@/features/job/posting';
 import { postingSchema } from '@/features/job/posting';
+
+export const resumeFormSchema = postingSchema;
 
 export const proficiencyLevelSchema = z.object({
   skill_name: z.string(),
@@ -109,8 +110,4 @@ export const RESUME_SECTIONS = [
 ] as const;
 
 export type TResumeEditFormValues = z.infer<typeof resumeEditFormSchema>;
-export type TResumeFormValues = {
-  jd_job_title: string;
-  employer: string;
-  jd_post_details: string;
-};
+export type TResumeFormValues = z.infer<typeof resumeFormSchema>;
